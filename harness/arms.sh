@@ -1,0 +1,59 @@
+# Source this inside the container (`source /h/arms.sh`) with ARM set. It points Claude Code
+# at one provider and pins how context is handled. Arms differ in one slot each.
+#
+#   ARM                      provider              model                                   context handling
+#   deepseek-compact         DeepSeek API          deepseek-flash                          Claude Code auto-compacts at COMPACT_AT
+#   subc-base-compact        Subconscious Base     subconscious/deepseek-v4.1-flash-1017   same as above            (slot: serving stack)
+#   subc-marathon-nocompact  Subconscious Marathon subconscious/deepseek-v4.1-flash-marathon auto-compact off       (slot: compaction -> runtime compression)
+#   subc-base-nocompact      Subconscious Base     subconscious/deepseek-v4.1-flash-1017   auto-compact off, 1M window (optional control: raw long context)
+#   deepseek-nocompact       DeepSeek API          deepseek-flash                          auto-compact off, 1M window (optional control)
+#
+# Keys come from the container's environment (harness/.env): DEEPSEEK_API_KEY, SUBCONSCIOUS_API_KEY.
+# Settings agreed with Mike go in harness/arm-overrides.env (KEY=value lines), sourced last.
+
+: "${ARM:?set ARM to one of the arms listed in arms.sh}"
+COMPACT_AT="${COMPACT_AT:-200000}"
+
+case "$ARM" in
+  deepseek-*)
+    ARM_BASE_URL=https://api.deepseek.com/anthropic
+    ARM_KEY="${DEEPSEEK_API_KEY:-}"
+    ARM_MODEL=deepseek-flash
+    ARM_WINDOW=1000000 ;;
+  subc-base-*)
+    ARM_BASE_URL=https://api.subconscious.dev
+    ARM_KEY="${SUBCONSCIOUS_API_KEY:-}"
+    ARM_MODEL=subconscious/deepseek-v4.1-flash-1017
+    ARM_WINDOW=1000000 ;;
+  subc-marathon-*)
+    ARM_BASE_URL=https://api.subconscious.dev
+    ARM_KEY="${SUBCONSCIOUS_API_KEY:-}"
+    ARM_MODEL=subconscious/deepseek-v4.1-flash-marathon
+    ARM_WINDOW=5000000 ;;
+  *) echo "arms.sh: unknown ARM '$ARM'" >&2; return 2 2>/dev/null || exit 2 ;;
+esac
+
+# Only this provider's key: never fall back to a Claude login.
+unset CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY
+export ANTHROPIC_BASE_URL="$ARM_BASE_URL"
+export ANTHROPIC_AUTH_TOKEN="$ARM_KEY"
+export MODEL="$ARM_MODEL" ANTHROPIC_MODEL="$ARM_MODEL"
+# Claude Code calls a small model for side tasks and may start subagents: same model everywhere.
+export ANTHROPIC_DEFAULT_OPUS_MODEL="$ARM_MODEL" ANTHROPIC_DEFAULT_SONNET_MODEL="$ARM_MODEL"
+export ANTHROPIC_DEFAULT_HAIKU_MODEL="$ARM_MODEL" ANTHROPIC_DEFAULT_FABLE_MODEL="$ARM_MODEL"
+export ANTHROPIC_SMALL_FAST_MODEL="$ARM_MODEL" CLAUDE_CODE_SUBAGENT_MODEL="$ARM_MODEL"
+export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_AUTOUPDATER=1
+# Claude Code doesn't know these model names; tell it the real window so it doesn't assume one.
+export CLAUDE_CODE_MAX_CONTEXT_TOKENS="$ARM_WINDOW"
+
+case "$ARM" in
+  *-compact)   unset DISABLE_AUTO_COMPACT; export CLAUDE_CODE_AUTO_COMPACT_WINDOW="$COMPACT_AT" ;;
+  *-nocompact) export DISABLE_AUTO_COMPACT=1; unset CLAUDE_CODE_AUTO_COMPACT_WINDOW ;;
+esac
+
+# THINKING=off pins thinking off on every arm; the default leaves Claude Code's own choice, recorded.
+if [ "${THINKING:-default}" = off ]; then export CLAUDE_CODE_DISABLE_THINKING=1; fi
+
+if [ -f "${HARNESS_DIR:-/h}/arm-overrides.env" ]; then
+  set -a; . "${HARNESS_DIR:-/h}/arm-overrides.env"; set +a
+fi

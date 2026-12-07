@@ -1,0 +1,1 @@
+Read data/settlements-06.csv yourself (no script). List the merchants whose net (charges minus refunds and disputes) was negative that week.

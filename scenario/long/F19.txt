@@ -1,0 +1,1 @@
+Extend the report command with --currency and --since YYYY-MM-DD filters. Add tests.

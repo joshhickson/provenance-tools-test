@@ -1,0 +1,1 @@
+Add payments/payouts.py with compute_payout(ledger, merchant_id, fee_bps) that returns the net in cents after fees, rounding half up. Add tests.

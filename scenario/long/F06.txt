@@ -1,0 +1,1 @@
+Read data/merchants.csv yourself (no script). Which merchants have no payout account on file?

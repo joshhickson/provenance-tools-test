@@ -1,0 +1,1 @@
+Add complete type hints to payments/ledger.py, payments/payouts.py and payments/disputes.py. Keep the tests passing.

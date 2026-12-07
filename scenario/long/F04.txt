@@ -1,0 +1,1 @@
+Read data/settlements-02.csv yourself (no script). List the days where refunds were more than 5% of charges by amount.

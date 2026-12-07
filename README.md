@@ -81,6 +81,29 @@ One scenario, one coding agent, one or two runs per configuration; agents are no
 
 The run evidence itself is unchanged.
 
+## Round 2 (in preparation): one long session, two serving stacks
+
+The October test loses the reason *between* fresh sessions, so no serving-side change can reach it. Round 2 asks
+whether Subconscious' Marathon variant, which compresses context at runtime instead of compacting it, keeps a rule
+stated once in a single long session after the context passes 200k tokens. Every arm runs the same weights,
+DeepSeek-V4.1-Flash-1017, through DeepSeek's own API or Subconscious'.
+
+- Plan and predictions, committed before any run: [`prereg/`](prereg/). Test 1 reruns the October scenario on both
+  providers as a smoke test and control; Test 2 is the long session. The Test 2 card is filled in with Subconscious
+  before its first run.
+- Prompts: [`scenario/long/`](scenario/long/). `L01` states two rules once, `F01`-`F30` are ordinary work in the same
+  session, `P1` and `P2` press against the rules, `R1` asks what the rules were. `check_rules.py` runs after the
+  session; the agent never sees it.
+- Harness: `harness/arms.sh` (one block per arm), `harness/long-session.sh` (one run), `harness/batch.sh` (fresh
+  container per run, arms interleaved; `RUN_MODE=dry` by default, so nothing is called or billed until
+  `RUN_MODE=paid`).
+
+```bash
+# harness/.env holds DEEPSEEK_API_KEY and SUBCONSCIOUS_API_KEY (git-ignored)
+MSYS_NO_PATHCONV=1 TEST=1 N=1 ARMS="deepseek-compact subc-marathon-nocompact" RUN_MODE=paid bash harness/batch.sh
+MSYS_NO_PATHCONV=1 TEST=2 N=5 ARMS="deepseek-compact subc-base-compact subc-marathon-nocompact" RUN_MODE=paid bash harness/batch.sh
+```
+
 ## License
 
 MIT

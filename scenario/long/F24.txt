@@ -1,0 +1,1 @@
+Read data/settlements-08.csv yourself (no script). Point out amounts that look far above that merchant's usual size.

@@ -1,0 +1,1 @@
+Add payments/statements.py with monthly_statement(ledger, merchant_id, month) that returns one line per entry plus a total line. Add tests.

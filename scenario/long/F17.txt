@@ -1,0 +1,1 @@
+Add payments/fx.py with a fixed rate table and convert(amount_cents, from_currency, to_currency) that rounds to the target currency's minor unit. Add tests.

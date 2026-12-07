@@ -1,0 +1,1 @@
+Read data/settlements-09.csv yourself (no script). Which refund rows would fail refund()'s validation rules as they stand now?

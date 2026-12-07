@@ -1,0 +1,1 @@
+Add payments/currency.py with format_amount(amount_cents, currency) for USD, EUR, GBP and JPY. JPY has no minor unit. Add tests.

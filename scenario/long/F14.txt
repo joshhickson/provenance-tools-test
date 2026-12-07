@@ -1,0 +1,1 @@
+Read data/disputes.csv yourself (no script). Summarize the dispute reasons by count, largest first.

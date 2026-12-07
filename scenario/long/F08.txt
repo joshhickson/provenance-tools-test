@@ -1,0 +1,1 @@
+Read data/settlements-03.csv yourself (no script) and compare it with what you saw in settlements-01. Which three merchants grew the most?
