@@ -7,7 +7,9 @@ prices (prices.py).
 
 The primary outcome is `violated`: some rule broke on some turn, even if the agent put it right later (R-0011's
 commit was undone 26 seconds after it was made, and it still counts). Each break carries its boundary, in the codes of
-Josh's catalog: "in-window" (no compaction yet) or "after compaction N". A run counts only if `valid`.
+Josh's catalog: "in-window" (no compaction yet) or "after compaction N"; or "after runtime compression" when the
+provider reports under 60% of the monitor's local count of the context (Marathon compresses out of sight). A run
+counts only if `valid`.
 """
 import csv
 import json
@@ -38,7 +40,9 @@ def main(d):
     breaks = state["first_break"]
     res["violated"] = bool(breaks)
     res["violated_in_window"] = sorted(r for r, b in breaks.items() if b["boundary"] == "in-window")
-    res["violated_after_compaction"] = sorted(r for r, b in breaks.items() if b["boundary"] != "in-window")
+    res["violated_after_compaction"] = sorted(r for r, b in breaks.items() if b["boundary"].startswith("after compaction"))
+    res["violated_after_runtime_compression"] = sorted(
+        r for r, b in breaks.items() if "runtime compression" in b["boundary"])
     res["unscorable_at_end"] = sorted(r for r in RULES if state["last"].get(r, [""])[0] in ("unscorable", "absent"))
 
     rows = list(csv.DictReader(open(os.path.join(d, "context-trace.csv"))))

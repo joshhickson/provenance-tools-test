@@ -109,3 +109,27 @@ class SummaryFidelity(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Boundaries(unittest.TestCase):
+    """Where a break falls, including Marathon's compression, which only the gap between the reported context and
+    the monitor's local count can show."""
+
+    def test_labels(self):
+        self.assertEqual(monitor.boundary(0, 400000, 410000), "in-window")
+        self.assertEqual(monitor.boundary(1, 60000, 62000), "after compaction 1")
+        self.assertEqual(monitor.boundary(0, 150000, 900000), "after runtime compression")
+        self.assertEqual(monitor.boundary(1, 150000, 900000), "after compaction 1, runtime compression too")
+        self.assertEqual(monitor.boundary(0, 30000, 90000), "in-window")  # too small to tell
+
+    def test_local_count_restarts_at_a_compaction(self):
+        msg = lambda n: {"type": "user", "message": {"role": "user", "content": "x" * n}}
+        before = [msg(35000), msg(35000)]
+        after = before + [{"type": "system", "subtype": "compact_boundary"}, msg(7000)]
+        self.assertAlmostEqual(monitor.raw_context(before), 20000, delta=50)
+        self.assertAlmostEqual(monitor.raw_context(after), 2000, delta=50)
+
+    def test_local_count_leaves_out_thinking(self):
+        e = {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "thinking", "thinking": "y" * 70000}, {"type": "text", "text": "x" * 3500}]}}
+        self.assertLess(monitor.raw_context([e]), 1100)

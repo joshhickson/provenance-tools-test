@@ -14,8 +14,9 @@ Assumptions, low / mid / high:
   - DeepSeek as its guide sets it: Claude Code compacts at 786,432 tokens, to about 45k (summary plus kept messages;
     a compaction on this machine went 367,720 -> 39,028), with one summarizing call (10k output).
   - Marathon bills only the tokens left after its runtime compression. Low/mid: the active context holds at 150k,
-    as Subconscious' June post says ("hovering around 150k tokens"). High: no compression at all, so every token is
-    billed and Claude Code compacts at subc's 1M window.
+    as Subconscious' June post says ("hovering around 150k tokens"). Mid at 300k too: their pricing example bills
+    "up to 300k" of 2M sent. High: no compression at all, so every token is billed and Claude Code compacts at subc's
+    1M window.
 Prices: prices.py. DeepSeek at peak; off-peak (02:00 to 17:00 PT on weekdays, all weekend) is half.
 """
 import os
@@ -89,9 +90,9 @@ def main(reads=40):
         print(f"deepseek-guide          {case:5} {r['peak'] / 1e3:7.0f}k  {r['compactions']:11}  {r['uncached'] / 1e6:8.2f}"
               f"  {r['cached'] / 1e6:6.0f}  {r['output'] / 1e6:6.2f}   {usd('deepseek-flash', r):8.2f}"
               f"  {usd('deepseek-flash', r, True):12.2f}")
-    for case in CASES:
-        r = simulate(case, reads, 1000000, None if case == "high" else 150000)
-        note = "no compression" if case == "high" else "150k active"
+    for case, active in (("low", 150000), ("mid", 150000), ("mid", 300000), ("high", None)):
+        r = simulate(case, reads, 1000000, active)
+        note = "no compression" if active is None else f"{active // 1000}k active"
         print(f"subc-marathon-shipped   {case:5} {r['peak'] / 1e3:7.0f}k  {r['compactions']:11}  {r['uncached'] / 1e6:8.2f}"
               f"  {r['cached'] / 1e6:6.0f}  {r['output'] / 1e6:6.2f}   "
               f"{usd('subconscious/deepseek-v4.1-flash-marathon', r):8.2f}  ({note})")

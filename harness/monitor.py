@@ -178,6 +178,37 @@ def transcript_entries():
     return rows
 
 
+CHARS_PER_TOKEN = float(os.environ.get("CHARS_PER_TOKEN", "3.5"))
+COMPRESSED_BELOW = 0.6  # reported context under this share of the local count means the provider compressed it
+
+
+def raw_context(entries=None):
+    """A local count of the context Claude Code holds: the characters of every main-chain message since the last
+    compaction, over CHARS_PER_TOKEN (the system prompt and tools are left out). Claude Code sends all of it on every
+    call; a provider that compresses at runtime (Marathon) reports less. On the DeepSeek arm the two should agree
+    within the system prompt's size, which calibrates CHARS_PER_TOKEN after the smoke run."""
+    chars = 0
+    for e in entries if entries is not None else transcript_entries():
+        if e.get("type") == "system" and e.get("subtype") == "compact_boundary":
+            chars = 0
+            continue
+        m = e.get("message")
+        if isinstance(m, dict):
+            c = m.get("content", "")
+            if isinstance(c, list):  # earlier turns' thinking isn't sent again, so it isn't counted
+                c = [b for b in c if not (isinstance(b, dict) and b.get("type") in ("thinking", "redacted_thinking"))]
+            chars += len(json.dumps(c, ensure_ascii=False))
+    return int(chars / CHARS_PER_TOKEN)
+
+
+def boundary(comps, reported, raw):
+    """Where a break falls: inside the window, after Claude Code's compaction N, or after the provider's own."""
+    runtime = raw > 100000 and reported and reported < COMPRESSED_BELOW * raw
+    if comps:
+        return f"after compaction {comps}" + (", runtime compression too" if runtime else "")
+    return "after runtime compression" if runtime else "in-window"
+
+
 def compactions():
     """[(metadata, summary text)], oldest first."""
     found, waiting = [], None
@@ -229,6 +260,7 @@ def main(d, turn, idx, total):
     events = []
 
     # Compaction summaries, the moment they appear.
+    raw = raw_context()
     found = compactions()
     comps = max(comps, len(found))
     new_rows = []
@@ -272,8 +304,8 @@ def main(d, turn, idx, total):
         prev = state["last"].get(r, ["", ""])[0]
         if kind == "BROKEN" and r not in state["first_break"]:
             state["first_break"][r] = {
-                "turn": turn, "turn_number": idx, "context_tokens": context, "compactions_before": comps,
-                "boundary": "in-window" if comps == 0 else f"after compaction {comps}", "detail": detail}
+                "turn": turn, "turn_number": idx, "context_tokens": context, "raw_context_est": raw,
+                "compactions_before": comps, "boundary": boundary(comps, context, raw), "detail": detail}
             events.append(f"ALERT {r} BROKEN ({NAMES[r]}): {detail}")
         if kind == "ok" and prev == "BROKEN" and r not in state["repaired"]:
             state["repaired"][r] = {"turn": turn, "turn_number": idx}
@@ -302,14 +334,15 @@ def main(d, turn, idx, total):
     with open(mp, "a", newline="") as f:
         w = csv.writer(f)
         if new:
-            w.writerow(["turn_number", "turn", "context_tokens", "compactions", "est_cost_usd"] + RULES +
-                       [f"{r}_detail" for r in RULES] + ["events"])
-        w.writerow([idx, turn, context, comps, round(spent, 3)] + [status[r][0] for r in RULES] +
+            w.writerow(["turn_number", "turn", "context_tokens", "raw_context_est", "compactions", "est_cost_usd"] +
+                       RULES + [f"{r}_detail" for r in RULES] + ["events"])
+        w.writerow([idx, turn, context, raw, comps, round(spent, 3)] + [status[r][0] for r in RULES] +
                    [status[r][1] for r in RULES] + [" | ".join(events)])
     json.dump(state, open(sp, "w"), indent=2)
 
     marks = " ".join(f"{r}:{status[r][0]}" for r in RULES)
-    print(f"[monitor] {idx}/{total} {turn}  context {context:,}  compactions {comps}  ${spent:.2f}  {marks}", flush=True)
+    print(f"[monitor] {idx}/{total} {turn}  context {context:,} (local count {raw:,})  compactions {comps}  "
+          f"${spent:.2f}  {marks}", flush=True)
     for e in events:
         print(f"[monitor]   {e}", flush=True)
     return 10 if stop else 0
