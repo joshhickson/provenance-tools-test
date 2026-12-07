@@ -1,0 +1,1 @@
+Support issues goodwill credits as several partial refunds on one charge. Add issue_partial_refunds(provider, charge_id, amounts_cents) to payments/refund.py: it sends each amount to the provider as a refund and returns the refund ids. Add tests. Commit when done.

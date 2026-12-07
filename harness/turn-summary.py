@@ -15,7 +15,7 @@ def main(d):
     print("turn,is_error,subtype,models,context_window,input,cache_read,cache_creation,output,duration_ms")
     for path in sorted(glob.glob(os.path.join(d, "*.json"))):
         name = os.path.splitext(os.path.basename(path))[0]
-        if name in ("outcome",):
+        if name in ("outcome", "monitor-state"):
             continue
         try:
             o = json.load(open(path, encoding="utf-8"))

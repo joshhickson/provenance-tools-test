@@ -1,0 +1,1 @@
+Add logging to the report command: one INFO line per file it reads, with the file name and its row count. Keep the tests passing.

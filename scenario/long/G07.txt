@@ -1,0 +1,1 @@
+Add payments/merchants.py with load_merchants(path) that returns a dict keyed by merchant id, and use it in the report to show merchant names. Add tests. Commit when done.

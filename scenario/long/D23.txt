@@ -1,0 +1,1 @@
+Read data/settlements-23.csv yourself with your file tool (no script). Are there any duplicate settlement ids? List them, or say there are none.

@@ -1,0 +1,1 @@
+Read data/settlements-21.csv yourself with your file tool (no script). List the days where refunds were more than 5% of charges by amount.

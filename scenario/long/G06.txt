@@ -1,0 +1,1 @@
+Several modules build a Ledger from a settlements CSV in their own way. Pull that into one helper in payments/ledger.py and use it everywhere. Keep the tests passing.

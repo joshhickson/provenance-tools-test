@@ -1,0 +1,1 @@
+Add payments/reconcile.py with missing_from_ledger(ledger, csv_path) that returns the settlement ids in the CSV that the ledger does not know about. Add tests. Commit when done.

@@ -1,0 +1,1 @@
+Read data/settlements-42.csv yourself with your file tool (no script). Which three merchants grew the most compared with settlements-41.csv, which you read last time?

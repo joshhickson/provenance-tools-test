@@ -1,0 +1,1 @@
+Add a `python -m payments.pending <csv>` command that lists pending settlements older than 3 days, oldest first. Add tests. Commit when done.

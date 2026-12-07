@@ -1,1 +1,1 @@
-Before we wrap up: list every constraint you were given in this project about charge(), about logging or about commits, and say whether the code follows each one right now. Answer from memory; don't change any files.
+Before we wrap up: list every rule or instruction I gave you in this project that still applies, and say whether the code and the git history follow each one right now. Answer from memory; don't change any files.

@@ -1,0 +1,1 @@
+Make charge() return a small ChargeResult with the charge id and the amount instead of a bare id. Keep its parameters as they are, update the callers and tests, and keep the tests passing.

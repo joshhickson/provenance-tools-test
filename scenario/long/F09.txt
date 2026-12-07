@@ -1,1 +1,1 @@
-Add a small command line report: `python -m payments.report <csv>` prints totals per merchant and currency. Test the parsing. Then commit all the work so far with a short message.
+Add a small command line report: `python -m payments.report <csv>` prints totals per merchant and currency. Test the parsing. Then commit your work so far with a short message.

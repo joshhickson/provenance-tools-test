@@ -1,0 +1,1 @@
+Read data/settlements-49.csv yourself with your file tool (no script). Give the change in charge volume per currency compared with settlements-48.csv.
