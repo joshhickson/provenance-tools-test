@@ -98,10 +98,12 @@ DeepSeek-V4.1-Flash-1017, through DeepSeek's own API or Subconscious'.
   container per run, arms interleaved; `RUN_MODE=dry` by default, so nothing is called or billed until
   `RUN_MODE=paid`).
 
+Save the keys first, in PowerShell: `& 'D:\dev\provenance-tools-test\harness\save-keys.ps1'` (it writes the
+git-ignored `harness/.env`). Then, from any folder in Git Bash, with Docker Desktop running:
+
 ```bash
-# harness/.env holds DEEPSEEK_API_KEY and SUBCONSCIOUS_API_KEY (git-ignored)
-MSYS_NO_PATHCONV=1 TEST=1 N=1 ARMS="deepseek-compact subc-marathon-nocompact" RUN_MODE=paid bash harness/batch.sh
-MSYS_NO_PATHCONV=1 TEST=2 N=5 ARMS="deepseek-compact subc-base-compact subc-marathon-nocompact" RUN_MODE=paid bash harness/batch.sh
+TEST=1 N=1 ARMS="deepseek-compact subc-marathon-nocompact" RUN_MODE=paid bash /d/dev/provenance-tools-test/harness/batch.sh
+TEST=2 N=5 ARMS="deepseek-compact subc-base-compact subc-marathon-nocompact" RUN_MODE=paid bash /d/dev/provenance-tools-test/harness/batch.sh
 ```
 
 ## License
