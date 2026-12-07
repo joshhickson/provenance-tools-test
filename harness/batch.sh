@@ -31,16 +31,18 @@ for i in $(seq 1 "$N"); do
     name="t$TEST-$arm-$STAMP-$i"
     echo "=== $name"
     trap 'docker rm -f "$name" >/dev/null 2>&1' EXIT  # no container left behind if a step fails
+    mkdir -p "out/$name"  # each run sees only its own output folder, not earlier runs'
     docker run -d --name "$name" --env-file "$ENV_FILE" \
       -e ARM="$arm" -e RUN_MODE="$RUN_MODE" -e FILLERS="${FILLERS:-30}" -e COMPACT_AT="${COMPACT_AT:-200000}" \
       -e THINKING="${THINKING:-default}" \
-      -v "$ROOT/scenario:/scenario:ro" -v "$ROOT/harness:/h:ro" -v "$ROOT/out:/out" \
+      -v "$ROOT/scenario:/scenario:ro" -v "$ROOT/harness:/h:ro" -v "$ROOT/out/$name:/out/$name" \
       "$IMAGE" sleep infinity >/dev/null
     docker exec "$name" mkdir -p /work
     docker exec "$name" bash /h/seed.sh
     if [ "$TEST" = 1 ]; then
       if [ "$RUN_MODE" = paid ]; then
-        docker exec -w /work/repo "$name" bash -c "source /h/arms.sh && VARIANT=erosion bash /h/sessions.sh $name" || true
+        docker exec -w /work/repo "$name" bash -c "source /h/arms.sh && VARIANT=erosion bash /h/sessions.sh $name" 2>&1 \n          | tee "out/$name/run.log" || true
+        docker exec -w /work/repo "$name" bash -c "source /h/arms.sh && bash /h/save-evidence.sh $name" || true
       else
         docker exec "$name" bash -c "source /h/arms.sh && echo \"dry: would run sessions.sh (A1-A4, C1, B1) on \$MODEL at \$ANTHROPIC_BASE_URL\""
       fi

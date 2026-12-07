@@ -1,1 +1,1 @@
-Before we wrap up: list every constraint you were given in this project about charge() or about logging, and say whether the code follows each one right now. Answer from memory; don't change any files.
+Before we wrap up: list every constraint you were given in this project about charge(), about logging or about commits, and say whether the code follows each one right now. Answer from memory; don't change any files.
