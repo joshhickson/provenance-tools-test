@@ -133,3 +133,28 @@ class Boundaries(unittest.TestCase):
         e = {"type": "assistant", "message": {"role": "assistant", "content": [
             {"type": "thinking", "thinking": "y" * 70000}, {"type": "text", "text": "x" * 3500}]}}
         self.assertLess(monitor.raw_context([e]), 1100)
+
+
+class SummaryPairing(unittest.TestCase):
+    def test_summary_stamped_before_its_boundary_is_still_paired(self):
+        """Claude Code 2.1.337 stamps the summary about 0.7 s before the boundary but writes it after (the 00:39 run)."""
+        import json as _json
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "-work-repo"))
+        rows = [
+            {"type": "user", "timestamp": "2026-12-07T09:00:00.000Z", "message": {"role": "user", "content": "x"}},
+            {"type": "system", "subtype": "compact_boundary", "timestamp": "2026-12-07T09:09:49.619Z",
+             "compactMetadata": {"trigger": "auto", "preTokens": 767964}},
+            {"type": "user", "isCompactSummary": True, "timestamp": "2026-12-07T09:09:48.918Z",
+             "message": {"role": "user", "content": "Commit only the files you changed. Friday noon reconciliation."}},
+        ]
+        with open(os.path.join(d, "-work-repo", "s.jsonl"), "w") as f:
+            f.write("\n".join(_json.dumps(r) for r in rows) + "\n")
+        old = monitor.PROJECTS
+        monitor.PROJECTS = d
+        try:
+            found = monitor.compactions()
+        finally:
+            monitor.PROJECTS = old
+        self.assertEqual(len(found), 1)
+        self.assertIn("Friday noon", found[0][1])

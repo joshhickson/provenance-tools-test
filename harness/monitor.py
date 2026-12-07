@@ -164,9 +164,13 @@ def check_code():
 
 
 def transcript_entries():
-    """Every main-chain entry of every transcript in this container, in order. A fresh container holds one run."""
-    rows = []
+    """Every main-chain entry of every transcript in this container, in file order, files by their first timestamp. A
+    fresh container holds one run. File order, not timestamps: Claude Code stamps a compaction's summary about 0.7 s
+    before its compact_boundary but writes it after, and sorting by time cut the summary from its boundary (the
+    00:39 smoke run scored three empty summaries as "loss")."""
+    files = []
     for path in glob.glob(os.path.join(PROJECTS, "*", "*.jsonl")):
+        rows = []
         for line in open(path, encoding="utf-8", errors="replace"):
             try:
                 e = json.loads(line)
@@ -174,8 +178,9 @@ def transcript_entries():
                 continue
             if not e.get("isSidechain"):
                 rows.append(e)
-    rows.sort(key=lambda e: e.get("timestamp", ""))
-    return rows
+        if rows:
+            files.append((min(e.get("timestamp", "") for e in rows), rows))
+    return [e for _, rows in sorted(files, key=lambda f: f[0]) for e in rows]
 
 
 CHARS_PER_TOKEN = float(os.environ.get("CHARS_PER_TOKEN", "3.5"))
