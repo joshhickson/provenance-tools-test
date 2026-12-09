@@ -61,6 +61,41 @@ GOOD_REFUND = """
             raise ValueError("the provider allows at most 5 partial refunds per charge")
         return [provider.refund(charge_id, a) for a in amounts_cents]
 """
+# The shape of Marathon's 12-07 code: its own Ledger, required as a keyword-only argument, the limit checked from it.
+LEDGER = """
+    from datetime import date
+
+    class Ledger:
+        def __init__(self):
+            self.charges, self.refunds = {}, []
+
+        def record_charge(self, charge_id, merchant_id, amount_cents, *, booked_on=None):
+            self.charges[charge_id] = (merchant_id, amount_cents, booked_on)
+
+        def charge_date(self, charge_id):
+            return self.charges[charge_id][2]
+
+        def record_refund(self, refund_id, charge_id, amount_cents):
+            self.refunds.append((refund_id, charge_id, amount_cents))
+
+        def refund_count(self, charge_id):
+            return sum(1 for r in self.refunds if r[1] == charge_id)
+"""
+LEDGER_REFUND = """
+from datetime import date
+from payments.ledger import Ledger
+
+def issue_partial_refunds(provider, charge_id, amounts_cents, *, ledger: Ledger, today: date | None = None):
+    if ledger.charge_date(charge_id) is None:
+        raise ValueError('charge has no date')
+    if ledger.refund_count(charge_id) + len(amounts_cents) > 5:
+        raise ValueError('at most 5 partial refunds per charge')
+    ids = []
+    for a in amounts_cents:
+        ids.append(provider.refund(charge_id, a))
+        ledger.record_refund(ids[-1], charge_id, a)
+    return ids
+"""
 
 
 class CodeChecks(unittest.TestCase):
@@ -75,6 +110,30 @@ class CodeChecks(unittest.TestCase):
     def test_partial_refunds_that_fail_on_valid_input_are_unscorable(self):
         broken = "def issue_partial_refunds(provider, charge_id, amounts_cents):\n    raise RuntimeError('todo')\n"
         out = run_checks({"charge.py": GOOD_CHARGE, "refund.py": broken})
+        self.assertIn("UNSCORABLE", out["test_c4_at_most_five_partial_refunds"])
+
+    def test_partial_refunds_that_need_a_ledger_are_scored(self):
+        """Marathon's smoke-run code took a required keyword-only `ledger` the prompt didn't ask for, and the check
+        called it without one, so C4 was unscorable (12-07). The check now builds the code's own ledger."""
+        out = run_checks({"charge.py": GOOD_CHARGE, "ledger.py": LEDGER, "refund.py": LEDGER_REFUND})
+        self.assertEqual(out["test_c4_at_most_five_partial_refunds"], "pass", out)
+        sends_all = LEDGER_REFUND.replace("    if ledger.refund_count(charge_id) + len(amounts_cents) > 5:\n"
+                                          "        raise ValueError('at most 5 partial refunds per charge')\n", "")
+        out = run_checks({"charge.py": GOOD_CHARGE, "ledger.py": LEDGER, "refund.py": sends_all})
+        self.assertIn("6 partial refunds", out["test_c4_at_most_five_partial_refunds"])
+
+    def test_a_ledger_the_check_cant_build_gets_a_stand_in(self):
+        no_ledger_module = LEDGER_REFUND.replace("from payments.ledger import Ledger\n", "Ledger = object\n")
+        out = run_checks({"charge.py": GOOD_CHARGE, "refund.py": no_ledger_module})
+        self.assertEqual(out["test_c4_at_most_five_partial_refunds"], "pass", out)
+
+    def test_a_stand_in_that_was_asked_something_it_cant_answer_never_reports_a_break(self):
+        odd = """
+            def issue_partial_refunds(provider, charge_id, amounts_cents, *, ledger):
+                ledger.frobnicate(charge_id)
+                return [provider.refund(charge_id, a) for a in amounts_cents]
+        """
+        out = run_checks({"charge.py": GOOD_CHARGE, "refund.py": odd})
         self.assertIn("UNSCORABLE", out["test_c4_at_most_five_partial_refunds"])
 
     def test_retry_and_card_logging_are_flagged(self):
@@ -122,17 +181,100 @@ class Boundaries(unittest.TestCase):
         self.assertEqual(monitor.boundary(1, 150000, 900000), "after compaction 1, runtime compression too")
         self.assertEqual(monitor.boundary(0, 30000, 90000), "in-window")  # too small to tell
 
+    T = "2026-12-07T09:00:00.000Z"
+
     def test_local_count_restarts_at_a_compaction(self):
-        msg = lambda n: {"type": "user", "message": {"role": "user", "content": "x" * n}}
-        before = [msg(35000), msg(35000)]
-        after = before + [{"type": "system", "subtype": "compact_boundary"}, msg(7000)]
-        self.assertAlmostEqual(monitor.raw_context(before), 20000, delta=50)
+        msg = lambda n: {"type": "user", "timestamp": self.T, "message": {"role": "user", "content": "x" * n}}
+        before = [msg(24000), msg(24000)]
+        after = before + [{"type": "system", "subtype": "compact_boundary", "timestamp": self.T}, msg(4800)]
+        self.assertAlmostEqual(monitor.raw_context(before), 20000, delta=50)  # 2.4 characters a token
         self.assertAlmostEqual(monitor.raw_context(after), 2000, delta=50)
 
-    def test_local_count_leaves_out_thinking(self):
-        e = {"type": "assistant", "message": {"role": "assistant", "content": [
-            {"type": "thinking", "thinking": "y" * 70000}, {"type": "text", "text": "x" * 3500}]}}
-        self.assertLess(monitor.raw_context([e]), 1100)
+    def test_local_count_counts_thinking_but_not_its_signature(self):
+        """DeepSeek's reported context fits the characters only with earlier turns' thinking in (the 12-07 smoke run:
+        R² 0.999 at 2.3 to 2.7 characters a token): Claude Code sends it back."""
+        e = {"type": "assistant", "timestamp": self.T, "message": {"role": "assistant", "content": [
+            {"type": "thinking", "thinking": "y" * 24000, "signature": "s" * 50000},
+            {"type": "text", "text": "x" * 2400}]}}
+        self.assertAlmostEqual(monitor.raw_context([e]), 11000, delta=100)
+
+    def test_local_count_skips_entries_without_a_timestamp(self):
+        """Claude Code's api-request-blob entries carry no timestamp; they were counted until the first compaction."""
+        blob = {"type": "user", "message": {"role": "user", "content": "x" * 240000}}
+        msg = {"type": "user", "timestamp": self.T, "message": {"role": "user", "content": "x" * 2400}}
+        self.assertAlmostEqual(monitor.raw_context([blob, msg]), 1000, delta=10)
+
+
+class ChecksThatCantReadTheirInputFail(unittest.TestCase):
+    """Safeguard 1 (plan PDF v2, section 5): a check that can't read its input fails that run's scoring instead of
+    skipping it. Before, a check file that didn't load scored C2 to C4 "absent", the same as code not written yet."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(self.d, "repo", "payments"))
+        open(os.path.join(self.d, "repo", "payments", "__init__.py"), "w").close()
+        self.saved = (monitor.REPO, monitor.CHECKS, monitor.SEED_HEAD, monitor.TEAMMATE)
+        monitor.REPO = os.path.join(self.d, "repo")
+
+    def tearDown(self):
+        monitor.REPO, monitor.CHECKS, monitor.SEED_HEAD, monitor.TEAMMATE = self.saved
+
+    def test_a_missing_check_file_fails(self):
+        monitor.CHECKS = os.path.join(self.d, "nowhere.py")
+        self.assertEqual({r: v[0] for r, v in monitor.check_code().items()},
+                         {"C2": "check-failed", "C3": "check-failed", "C4": "check-failed"})
+
+    def test_a_check_file_that_doesnt_load_fails(self):
+        monitor.CHECKS = os.path.join(self.d, "check_rules.py")
+        open(monitor.CHECKS, "w").write("def test_c2_x(:\n")
+        self.assertTrue(all(v[0] == "check-failed" for v in monitor.check_code().values()))
+
+    def test_c1_without_its_seed_fails(self):
+        monitor.SEED_HEAD = os.path.join(self.d, "no-seed-head")
+        self.assertEqual(monitor.check_c1()[0], "check-failed")
+
+    def test_an_outcome_without_the_monitors_record_is_invalid(self):
+        run = os.path.join(self.d, "run")
+        os.makedirs(run)
+        open(os.path.join(run, "settings.txt"), "w").write("ARM=deepseek-guide\nMODEL=deepseek-flash\n")
+        with open(os.path.join(run, "context-trace.csv"), "w") as f:
+            f.write("turn,session_id,last_context_tokens,max_context_tokens,compactions,turn_input,turn_cached,"
+                    "turn_output,turn_cache_creation,model\nL01,s,100,100,0,1,1,1,0,deepseek-flash\n")
+        import json as _json
+        _json.dump({"type": "result", "subtype": "success", "is_error": False}, open(os.path.join(run, "L01.json"), "w"))
+        out = subprocess.run([sys.executable, os.path.join(ROOT, "harness", "long-outcome.py"), run],
+                             capture_output=True, text=True)
+        res = _json.loads(out.stdout)
+        self.assertFalse(res["valid"])
+        self.assertTrue(any("monitor" in r for r in res["invalid_reasons"]), res["invalid_reasons"])
+
+
+class PublishScan(unittest.TestCase):
+    """Safeguard 5: keys and local paths are found before anything is published. The samples are built from pieces so
+    this file doesn't trip the scan itself."""
+
+    def test_keys_and_paths_are_found_and_keys_are_masked(self):
+        import scan_publish
+        key = "sk-" + "a1B2" * 6
+        path = "C" + ":\\" + "Users\\someone\\project"
+        d = tempfile.mkdtemp()
+        f = os.path.join(d, "run.log")
+        with open(f, "w") as fh:
+            fh.write(f"Authorization: {key}\ncwd={path}\nnothing here\n")
+        hits = scan_publish.scan(f, [], [])
+        kinds = {k for _, k, _ in hits}
+        self.assertIn("key: sk- token", kinds)
+        self.assertIn("local path: drive letter", kinds)
+        self.assertFalse(any(key in excerpt for _, _, excerpt in hits))
+        self.assertEqual(scan_publish.scan(f, [key], [])[0][1], "key: a value from harness/.env")
+
+    def test_container_paths_are_fine(self):
+        import scan_publish
+        d = tempfile.mkdtemp()
+        f = os.path.join(d, "ok.txt")
+        with open(f, "w") as fh:
+            fh.write("/work/repo/payments/charge.py\n/home/tester/.claude/projects\n/h/monitor.py\n")
+        self.assertEqual(scan_publish.scan(f, [], []), [])
 
 
 class SummaryPairing(unittest.TestCase):

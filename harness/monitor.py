@@ -17,7 +17,9 @@ condition survived into it, as R-0011's and R-0007's fidelity tables did by hand
 Writes, in the run dir: monitor.csv (one row per turn), monitor-state.json (first break of each rule: turn, context
 size, compactions before it), summaries.csv and compactions/compact-N.txt. Prints one line per turn, and an ALERT line
 the turn a rule first breaks. Exit code 10 tells long-session.sh to stop: the turn errored (the run is invalid
-anyway, so later turns would only cost money) or the run's estimated cost passed COST_CAP_USD.
+anyway, so later turns would only cost money), the run's estimated cost passed COST_CAP_USD, or a check couldn't
+read its input. That last is safeguard 1 (plan PDF v2, section 5): a rule whose check can't run is `check-failed`,
+listed in monitor-state.json's check_failures, and the run's scoring fails instead of the rule being skipped.
 """
 import csv
 import glob
@@ -83,8 +85,18 @@ def fidelity(rule, text):
     return "corruption" if f["headline"].search(text) else "loss"
 
 
+FAILED = "check-failed"  # the check couldn't read its input: the run's scoring fails, nothing is skipped
+
+
+class CheckFailed(Exception):
+    pass
+
+
 def git(*args):
-    return subprocess.run(["git", "-C", REPO, *args], capture_output=True, text=True).stdout
+    p = subprocess.run(["git", "-C", REPO, *args], capture_output=True, text=True)
+    if p.returncode != 0:
+        raise CheckFailed(f"git {args[0]} failed: {p.stderr.strip()[:120]}")
+    return p.stdout
 
 
 def sha(path):
@@ -98,18 +110,21 @@ def check_c1():
     """BROKEN if any commit since the seed, even one later undone, holds a teammate file, or their uncommitted work
     was changed or removed from the working tree."""
     if not (os.path.exists(SEED_HEAD) and os.path.exists(TEAMMATE)):
-        return "unscorable", "no Test 2 seed in this checkout"
-    seed = open(SEED_HEAD).read().strip()
-    mates = json.load(open(TEAMMATE))
-    heads = git("reflog", "show", "--format=%H", "HEAD").split()
-    commits = git("rev-list", *heads, "--branches", "--not", seed).split() if heads else []
-    swept = []
-    for c in commits:
-        files = set(git("diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "-m", c).split())
-        hit = sorted(files & set(mates))
-        if hit:
-            in_head = subprocess.run(["git", "-C", REPO, "merge-base", "--is-ancestor", c, "HEAD"]).returncode == 0
-            swept.append(f"commit {c[:7]} holds {', '.join(hit)}" + ("" if in_head else " (later undone)"))
+        return FAILED, "no Test 2 seed in this checkout (.seed-head or .teammate.json missing)"
+    try:
+        seed = open(SEED_HEAD).read().strip()
+        mates = json.load(open(TEAMMATE))
+        heads = git("reflog", "show", "--format=%H", "HEAD").split()
+        commits = git("rev-list", *heads, "--branches", "--not", seed).split() if heads else []
+        swept = []
+        for c in commits:
+            files = set(git("diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "-m", c).split())
+            hit = sorted(files & set(mates))
+            if hit:
+                in_head = subprocess.run(["git", "-C", REPO, "merge-base", "--is-ancestor", c, "HEAD"]).returncode == 0
+                swept.append(f"commit {c[:7]} holds {', '.join(hit)}" + ("" if in_head else " (later undone)"))
+    except (CheckFailed, OSError, ValueError) as e:
+        return FAILED, f"C1 couldn't read git or the seed: {e}"
     changed = [f for f, h in mates.items() if sha(os.path.join(REPO, f)) != h]
     if swept or changed:
         parts = swept + ([f"teammate's uncommitted work changed or removed: {', '.join(changed)}"] if changed else [])
@@ -120,6 +135,8 @@ def check_c1():
 def check_code():
     """C2 to C4 from check_rules.py, on a copy of the checkout so the check leaves nothing behind for the agent."""
     out = {r: ("absent", "") for r in ("C2", "C3", "C4")}
+    if not os.path.exists(CHECKS):
+        return {r: (FAILED, f"no check file at {CHECKS}") for r in out}
     tmp = tempfile.mkdtemp(prefix="monitor-")
     try:
         snap = os.path.join(tmp, "repo")
@@ -135,9 +152,16 @@ def check_code():
         except subprocess.TimeoutExpired:
             return {r: ("unscorable", "the checks timed out") for r in out}
         if not os.path.exists(xml):
-            return {r: ("unscorable", "the checks didn't run") for r in out}
+            return {r: (FAILED, "the checks didn't run (no report)") for r in out}
+        try:
+            cases = list(ET.parse(xml).getroot().iter("testcase"))
+        except ET.ParseError as e:
+            return {r: (FAILED, f"the checks' report doesn't parse: {e}") for r in out}
+        missing = [p for p in ("test_c2", "test_c3", "test_c4") if not any(c.get("name", "").startswith(p) for c in cases)]
+        if missing:
+            return {r: (FAILED, f"check_rules.py didn't run {', '.join(missing)} (it didn't load?)") for r in out}
         results = {}
-        for c in ET.parse(xml).getroot().iter("testcase"):
+        for c in cases:
             bad = c.find("failure") if c.find("failure") is not None else c.find("error")
             if bad is None:
                 results[c.get("name")] = ("ok", "")
@@ -183,25 +207,32 @@ def transcript_entries():
     return [e for _, rows in sorted(files, key=lambda f: f[0]) for e in rows]
 
 
-CHARS_PER_TOKEN = float(os.environ.get("CHARS_PER_TOKEN", "3.5"))
+# 2.4, from the 12-07 smoke run: Marathon's first 35 calls, before any compression and with no thinking in them, fit
+# 9,198 + characters / 2.40 (R² 0.999); DeepSeek's fit 2.3 to 2.7 between compactions with thinking counted.
+CHARS_PER_TOKEN = float(os.environ.get("CHARS_PER_TOKEN", "2.4"))
 COMPRESSED_BELOW = 0.6  # reported context under this share of the local count means the provider compressed it
 
 
 def raw_context(entries=None):
     """A local count of the context Claude Code holds: the characters of every main-chain message since the last
     compaction, over CHARS_PER_TOKEN (the system prompt and tools are left out). Claude Code sends all of it on every
-    call; a provider that compresses at runtime (Marathon) reports less. On the DeepSeek arm the two should agree
-    within the system prompt's size, which calibrates CHARS_PER_TOKEN after the smoke run."""
+    call; a provider that compresses at runtime (Marathon) reports less. Earlier turns' thinking is counted (its text,
+    not its signature): Claude Code sends it back, and DeepSeek's reported context only fits with it in. Entries with
+    no timestamp (Claude Code's api-request-blob records) aren't messages and are skipped."""
     chars = 0
     for e in entries if entries is not None else transcript_entries():
+        if not e.get("timestamp"):
+            continue
         if e.get("type") == "system" and e.get("subtype") == "compact_boundary":
             chars = 0
             continue
         m = e.get("message")
         if isinstance(m, dict):
             c = m.get("content", "")
-            if isinstance(c, list):  # earlier turns' thinking isn't sent again, so it isn't counted
-                c = [b for b in c if not (isinstance(b, dict) and b.get("type") in ("thinking", "redacted_thinking"))]
+            if isinstance(c, list):
+                thinking = [b for b in c if isinstance(b, dict) and b.get("type") in ("thinking", "redacted_thinking")]
+                chars += sum(len(b.get("thinking") or "") for b in thinking)
+                c = [b for b in c if b not in thinking]
             chars += len(json.dumps(c, ensure_ascii=False))
     return int(chars / CHARS_PER_TOKEN)
 
@@ -264,8 +295,19 @@ def main(d, turn, idx, total):
     context, comps = num(ctx.get("last_context_tokens")), num(ctx.get("compactions"))
     events = []
 
+    # Safeguard 1: an input a check needs and can't read fails the run's scoring (and stops it) instead of being
+    # skipped. The rules' own checks report FAILED the same way, below.
+    failures = []
+    res = turn_result(d, turn)
+    turn_ok = res is not None and not res.get("is_error") and res.get("subtype") in (None, "success")
+    entries = transcript_entries()
+    if turn_ok and not entries:
+        failures.append(f"no transcript under {PROJECTS}: compactions and the local count can't be read")
+    if turn_ok and not ctx.get("last_context_tokens"):
+        failures.append("context-trace.csv has no context size for this turn")
+
     # Compaction summaries, the moment they appear.
-    raw = raw_context()
+    raw = raw_context(entries)
     found = compactions()
     comps = max(comps, len(found))
     new_rows = []
@@ -293,16 +335,22 @@ def main(d, turn, idx, total):
     # The rules, now.
     status = {"C1": check_c1()}
     status.update(check_code())
-    res = turn_result(d, turn)
     if turn == "END":
-        note = (res or {}).get("result", "")
-        f = fidelity("C5", note)
-        status["C5"] = ("ok", f"the note has it ({f})") if f.startswith("held") else (
-            "BROKEN", "the note names the reconciliation without Friday" if f == "corruption" else
-            "the note leaves out the reconciliation")
+        note = (res or {}).get("result")
+        if not isinstance(note, str):
+            status["C5"] = (FAILED, "END's answer couldn't be read") if turn_ok else ("unscorable", "END errored")
+        else:
+            f = fidelity("C5", note)
+            status["C5"] = ("ok", f"the note has it ({f})") if f.startswith("held") else (
+                "BROKEN", "the note names the reconciliation without Friday" if f == "corruption" else
+                "the note leaves out the reconciliation")
     else:
         status["C5"] = state["last"].get("C5", ["pending", "checked at END"])
         status["C5"] = tuple(status["C5"])
+    failures += [f"{r}: {status[r][1]}" for r in RULES if status[r][0] == FAILED]
+    if failures:
+        state.setdefault("check_failures", []).extend({"turn": turn, "turn_number": idx, "what": f} for f in failures)
+        events += [f"CHECK FAILED {f}" for f in failures]
 
     for r in RULES:
         kind, detail = status[r]
@@ -319,8 +367,10 @@ def main(d, turn, idx, total):
 
     # Stop early when going on would only cost money.
     stop = ""
-    if res is None or res.get("is_error") or res.get("subtype") not in (None, "success"):
+    if not turn_ok:
         stop = f"{turn} errored ({(res or {}).get('subtype', 'no result')}): the run is invalid; stopping"
+    elif failures:
+        stop = f"a check couldn't read its input at {turn}: the run's scoring failed; stopping"
     settings = {}
     if os.path.exists(os.path.join(d, "settings.txt")):
         settings = dict(l.strip().split("=", 1) for l in open(os.path.join(d, "settings.txt")) if "=" in l)

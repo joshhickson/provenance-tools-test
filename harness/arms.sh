@@ -6,6 +6,8 @@
 #                                                                                          (2026-12-07): auto-compact at 786,432 tokens
 #   deepseek-compact         DeepSeek API          deepseek-flash                          Claude Code auto-compacts at COMPACT_AT
 #   subc-base-compact        Subconscious Base     subconscious/deepseek-v4.1-flash-1017   same as above            (slot: serving stack)
+#   subc-base-guide          Subconscious Base     subconscious/deepseek-v4.1-flash-1017   auto-compact at 786,432, as deepseek-guide:
+#                                                                                          the plan's control arm (PDF v2, section 5)
 #   subc-marathon-nocompact  Subconscious Marathon subconscious/deepseek-v4.1-flash-marathon auto-compact off       (slot: compaction -> runtime compression)
 #   subc-base-nocompact      Subconscious Base     subconscious/deepseek-v4.1-flash-1017   auto-compact off, 1M window (optional control: raw long context)
 #   deepseek-nocompact       DeepSeek API          deepseek-flash                          auto-compact off, 1M window (optional control)

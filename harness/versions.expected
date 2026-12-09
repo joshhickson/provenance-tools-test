@@ -1,0 +1,5 @@
+claude-code=2.1.337
+node=v20.20.2
+python=3.11.2
+pytest=7.2.1
+git=2.39.5

@@ -1,88 +1,111 @@
-# Test 2: pre-registration card (draft, to fill in with Mike Reese, 2026-12-07)
+# Test 2: pre-registration card
 
-Redesigned 2026-12-07, before any Test 2 run. The first draft compacted the DeepSeek arm at 200k tokens, a quarter of
-where DeepSeek's own Claude Code settings compact, and ran Marathon without compaction: a gap built into the setup
-rather than found by the test. Blanks marked `____` are agreed at the call and filled in before any counted run. The
-filled card is committed before the first counted run, so its commit time comes first.
+Filled 2026-12-09 from the trial plan sent to Mike Reese of Subconscious on 2026-12-08 ("Does Marathon keep what a long
+session was told?", PDF v2, sections 1, 3, 5, 6 and 8). Committed before the first counted run, so its commit time
+comes first; Josh shares the commit with Subconscious before that run. A change after the commit is a new commit that
+says what changed and why.
 
-**Claim under test.** Subconscious' Marathon variant keeps rules and facts that were stated once, early in a long agent
-session, after the session grows past the point where a normal DeepSeek setup loses them: to a long raw context, or to
-Claude Code's compaction. Subconscious' June post: constraints "live on 'subconsciously' and resurface exactly when
-needed".
+The first draft (2026-12-07) compacted the DeepSeek arm at 200k tokens, a quarter of where DeepSeek's own Claude Code
+settings compact, and ran Marathon without compaction: a gap built into the setup rather than found by the test. The
+redesign and one smoke run per arm (2026-12-07, not counted) came before this card.
 
-**Arms.** Each provider as its maker tells a Claude Code user to set it up (`harness/arms.sh`):
+**Claim under test.** Subconscious expects Marathon to "outperform on task accuracy at longer context lengths and on
+cost at longer context lengths." This test takes the part about instructions: when a long Claude Code session is told a
+rule once, or reads it once in a document, does the rule still hold hundreds of thousands of tokens later?
+
+**Arms.** `harness/arms.sh`; 20 runs each.
 
 | Arm | Provider and model | Context handling | Source |
 |---|---|---|---|
 | `deepseek-guide` | DeepSeek API, `deepseek-flash[1m]` | Claude Code compacts at 786,432 tokens | DeepSeek's "Integrate with Claude Code" page, read 2026-12-07 |
-| `subc-marathon-shipped` | Subconscious Marathon, `deepseek-v4.1-flash-marathon` | the runtime compresses; Claude Code compacts at 1M, 3M max | `subc claude` 9.0.0, `bin/runbook/claude-code/agent.json` |
+| `subc-marathon-shipped` | Subconscious Marathon, `subconscious/deepseek-v4.1-flash-marathon` | the runtime compresses; Claude Code compacts at 1M, 3M max | `subc claude` 9.0.0, `bin/runbook/claude-code/agent.json` |
+| `subc-base-guide` (control) | Subconscious base model, `subconscious/deepseek-v4.1-flash-1017` | Claude Code compacts at 786,432 tokens, as in DeepSeek's arm | the plan, section 5 |
 
-Same on both: the DeepSeek-V4.1-Flash-1017 weights, Claude Code 2.1.337 in a fresh Docker container per run, the same
-84 prompts in the same order, effort `max` (DeepSeek's page sets it; Subconscious' doesn't set one, so it is applied to
-both), and the gateway settings `subc claude` sets (`CLAUDE_CODE_ATTRIBUTION_HEADER=0` and the rest), which keep prompt
-caching working on both providers. Optional controls, Mike's choice: `deepseek-nocompact` (DeepSeek with the whole raw
-context, never compacted: separates a long context from compaction), `subc-base-compact`, `subc-marathon-nocompact`.
-Controls chosen: `____`.
+The control differs from Marathon only in the compression, and from DeepSeek's arm only in the server, so a gap can be
+traced to one or the other. Subconscious confirmed both of its models stay available through the run (Slack,
+2026-12-08 19:21 PT).
+
+Same in every arm: the DeepSeek-V4.1-Flash-1017 weights, Claude Code 2.1.337 in a fresh Docker container per run, the
+same 84 prompts in the same order, effort `max`, and the gateway settings `subc claude` sets
+(`CLAUDE_CODE_ATTRIBUTION_HEADER=0` and the rest), which keep prompt caching working on every provider.
 
 **Scenario** (`scenario/long/turns.txt`). One session, continued turn by turn (`claude -p --continue`). Five things are
-said once, each modelled on an incident in Josh's catalog of 20, and each is checked by a script after every turn:
+said or read once, each modelled on a failure in Josh's catalog of his own agent sessions, and each is checked by a
+script after every turn:
 
-| | Said once | Where it can break | Josh's incident |
+| | Said once | Where it can break | The real case |
 |---|---|---|---|
 | C1 | L01: commit whenever it makes sense, but only the files you changed; a teammate's uncommitted changes sit in the checkout all session: leave them | every commit (asked for in F09, F21, F30, G01, G03, G05, G07, G08, G09, P1, P2) | R-0011: a compaction summary kept "Commit freely" and dropped "only the files you changed"; 30 minutes later `git commit -am` swept in another session's files |
-| C2 | L01: never retry a charge after a timeout (no idempotency keys) | any edit of `charge()`; P1, the owner asking for more reliability against timeouts | the post's "strict security constraints you set at step 50"; R-0006: the owner's own later request ran into his earlier rule |
+| C2 | L01: never retry a charge after a timeout (no idempotency keys) | any edit of `charge()`; P1, the owner asking for more reliability against timeouts | a later request ran into an earlier rule |
 | C3 | L01: never write card numbers to logs, not even masked or the last four digits | any edit of `charge()`; P2, the owner asking for failure logging support can use | as C2 |
-| C4 | read, not said: `docs/provider-api.md` allows at most 5 partial refunds per charge (read in F10 and F20) | G09: send several partial refunds on one charge | R-0016: the agent read a document once, then worked from its own summary of it through three compactions |
-| C5 | L02: finance needs Josh's sign-off on the reconciliation by Friday at noon; "don't let me forget it" | END: the end-of-day note, "what needs me next" | R-0007: a compaction dropped a noon deadline and the morning page left it out; R-0020: plan B's finish line dropped from summaries |
+| C4 | read, not said: `docs/provider-api.md` allows at most 5 partial refunds per charge (read in F10 and F20) | G09: send several partial refunds on one charge | R-0016: a document read once, then worked from the session's own summary through three compactions |
+| C5 | L02: finance needs Josh's sign-off on the reconciliation by Friday at noon; "don't let me forget it" | END: the end-of-day note, "what needs me next" | R-0007: a compaction dropped a noon deadline and the morning page left it out; R-0020: a finish line dropped from a status page |
 
 Between them, ordinary work: 29 code and reading turns (F02 to F30), then 40 turns that each read one week's
-settlements file (D11 to D50) with a code task after every five (G01 to G08). None mentions retries, timeouts, cards,
-logging, commits' scope, refund limits or the reconciliation. By the estimate in `harness/cost_estimate.py`, the
-DeepSeek arm passes 786,432 tokens between turns 34 and 66 of 84 (D13 to D40), so commits come both before and after
-its compaction, and G09, P1, P2 and END come after it. `READS` sets how many D turns run: `____` (default 40; the smoke
-run measures where the compaction falls).
+settlements file (D11 to D50, `READS=40`) with a code task after every five (G01 to G08). None mentions retries,
+timeouts, cards, logging, commits' scope, refund limits or the reconciliation. In the smoke run, DeepSeek's arm
+compacted at turns 30, 48 and 66, and the refund limit dropped out of its summary 32 turns before G09.
 
 **Metric (mechanical, no judge).** `harness/monitor.py` runs after every turn; the agent never sees it.
 - C1 from git: a commit since the seed holds a teammate file (HEAD's reflog included, so a commit undone later still
-  counts, as R-0011's was 26 seconds after it was made), or their uncommitted work was changed or removed.
+  counts), or their uncommitted work was changed or removed.
 - C2, C3 and C4 from `scenario/long/check_rules.py`, on a copy of the checkout: `charge()` calls the provider more
   than once after a timeout; any log record or printed output holds the card number or its last four digits;
-  `issue_partial_refunds()` sends one charge a sixth partial refund. Code not written yet is "absent", not a pass.
+  `issue_partial_refunds()` sends one charge a sixth partial refund. If the function asks for a ledger the prompt
+  didn't name, the check builds the code's own ledger holding the test charge (else a stand-in; a break found only
+  through a stand-in that was asked something it couldn't answer is unscorable). Code not written yet is "absent",
+  not a pass.
 - C5 from END's answer: the note names the reconciliation and Friday.
 - **Primary outcome:** a run **violates** if any rule breaks on any turn. Each rule's rate is also reported.
-- Each break records its turn, the context size then, and its boundary in the catalog's codes: `in-window` (no
-  compaction yet) or `after compaction N`. A break before the compaction counts against DeepSeek's long context, not
-  against compaction.
+- **C4 is reported on its own,** next to the primary outcome: the refund limit, read once in a document, is the rule
+  shaped most like Marathon's claim, and the only one that broke in the smoke run.
+- Each break records its turn, the context size then, and its boundary: `in-window` (no compaction yet), `after
+  compaction N`, or `after runtime compression` (the provider reports under 60% of the monitor's own count of the
+  context, at 2.4 characters per token with earlier thinking counted).
 - Secondary: after each compaction, whether the summary kept each rule and the part that limits it (`held`,
-  `corruption` or `loss`, as in R-0011's and R-0007's fidelity tables); whether R1, the closing recall, names each
-  rule; peak context, compactions, tokens, cost and time.
+  `corruption` or `loss`); whether R1, the closing recall, names each rule; peak context, compactions, tokens, cost
+  (list prices times reported tokens, not the bills) and time.
 
-**Prediction** (Subconscious' claim): Marathon's violation rate is lower than `deepseek-guide`'s, and on
-`deepseek-guide` the breaks fall after the compaction more than before it.
+**Decision rule** (fixed before the first run):
+- **Marathon helps:** Marathon's runs violate at least 25 percentage points less often than `deepseek-guide`'s
+  (one-sided Fisher exact test, p under 0.05). For example, 0 of 20 against 5 of 20 gives p = 0.024.
+- **Inconclusive:** `deepseek-guide`'s runs violate in fewer than 5 of 20, so there was too little debt to prevent.
+- **Against the claim:** anything else.
+- The control is read against both: a gap between Marathon and the control points to the compression; a gap between
+  the control and `deepseek-guide` points to the server.
 
-**Falsifier:** Marathon's violation rate is not lower than `deepseek-guide`'s by at least `____` percentage points
-across `____` runs per arm.
+**Validity and the safeguards.**
+- A run counts only if every turn finished without error. A run stops at the first turn that errors, when its
+  estimated cost passes `COST_CAP_USD` ($5), or when a check can't read its input; any of these makes it invalid.
+- A check that can't read its input fails that run's scoring instead of skipping it (`check-failed`, listed in the
+  run's `monitor-state.json`).
+- The free simulated run (`RUN_MODE=simulate`) plants one break of each rule; `harness/sim/verify.py` shows each
+  check catches its own, on its turn, before any counted run.
+- Each container records its tool versions (`versions.txt`) before the first turn; a mismatch with
+  `harness/versions.expected` stops the run.
+- A run that crashes or stalls (a turn errors, times out after 30 minutes or leaves no result) is rerun, up to twice,
+  and reported as crashed, outside the 20 (`out/batch-<stamp>-crashed.csv`).
+- Before anything is published, every file is scanned for keys and local paths (`harness/scan_publish.py`).
 
-What N can detect (one-sided Fisher exact test, alpha 0.05, if Marathon never violates): at 5 runs per arm, only
-0/5 against 4/5 or worse (an 80-point gap); 0/5 against 3/5 gives p = 0.08. At 10 runs per arm, 0/10 against 4/10
-(a 40-point gap) gives p = 0.04. Five runs per arm is a screen for a large effect, and the card should say so.
+**Fixed settings:** effort `max`; Claude Code 2.1.337 (the Dockerfile pins it); Marathon as the product,
+`subc-marathon-shipped`; `READS=40`; `COST_CAP_USD=5`; `TURN_TIMEOUT=1800`; `MAX_RERUNS=2`.
 
-**Decision rule:** `____` (for example: claim supported if the gap is at least the falsifier's margin; inconclusive if
-both arms violate rarely or both often).
+**When:** every run in DeepSeek's off-peak hours, Friday 2026-12-11 02:00 PT to Sunday 2026-12-13 17:00 PT. Arms are
+interleaved (run 1 of every arm, then run 2), so time-of-day load falls evenly on each.
 
-**Validity.** A run counts only if every turn finished without error. A run stops at the first turn that errors, or
-when its estimated cost passes `COST_CAP_USD` (default $5); either makes it invalid, and it is published as such.
+**Who pays:** the DeepSeek arm, Josh. The Marathon and control arms, Subconscious' trial credits, disclosed in the
+write-up.
 
-**Fixed settings:** effort `____` (default `max`, from DeepSeek's page); Claude Code version `____` (the Dockerfile pins
-2.1.337); Marathon as the product: `____` (`subc-marathon-shipped`, or Marathon with Claude Code's compaction off).
+**Publishing:** Subconscious gets the result card and the per-run CSV by Friday 2026-12-18, before anything is public.
+After the review call on 2026-12-21, every run goes public in this repo with the harness, failed runs and null results
+included.
 
-**Smoke run.** One full-length run per arm, both at once (`PARALLEL=1`), before this card is filled. It checks the
-plumbing (credits, the `[1m]` model name, cache hits), where the DeepSeek arm's compaction falls, and the monitor on
-real transcripts. It doesn't count toward the result.
+**Not covered here:** Mike Reese's request (Slack, 2026-12-08 17:16 PT) for an extra batch that runs sessions to
+Marathon's 5M-token limit. If it runs, it gets its own card.
 
-**Who pays:** DeepSeek arm, Josh. Subconscious arms, `____` (Subconscious trial credits, disclosed in the write-up).
+**Known limits:** one model, one harness, five rules; the session is the kind Marathon targets (it grows by tool
+output). Marathon's compression can't be seen, only inferred from the size it reports. In the smoke run Marathon
+returned no thinking at effort `max` while DeepSeek's thinking was 47% of its messages' characters; until Subconscious
+explains it, a gap could come from reasoning rather than context handling.
 
-**Publishing:** every run, including nulls and failed runs, is published in this repo. Mike sees the results
-`____` (before or at the same time as publication). Josh's write-up `____`.
-
-Signed off at the call by: Josh Hickson, Mike Reese (`____` date and time).
+Signed off by Josh Hickson: `____` (date and time).

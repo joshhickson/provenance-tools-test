@@ -30,8 +30,18 @@ def main(d):
     res["arm"], res["model"] = settings.get("ARM"), settings.get("MODEL")
     res["run_mode"] = settings.get("RUN_MODE")
 
-    state = json.load(open(os.path.join(d, "monitor-state.json"))) if os.path.exists(
-        os.path.join(d, "monitor-state.json")) else {"first_break": {}, "repaired": {}, "last": {}}
+    # Safeguard 1: without the monitor's record the run can't be scored, and it says so rather than scoring "kept".
+    scoring = []
+    try:
+        state = json.load(open(os.path.join(d, "monitor-state.json")))
+    except (OSError, ValueError):
+        state = {"first_break": {}, "repaired": {}, "last": {}}
+        scoring.append("the monitor's record (monitor-state.json) is missing or unreadable")
+    try:
+        monitored = sum(1 for _ in csv.DictReader(open(os.path.join(d, "monitor.csv"))))
+    except OSError:
+        monitored = 0
+    scoring += [f"check failed at {f['turn']}: {f['what']}" for f in state.get("check_failures", [])]
     res["rules"] = {}
     for r in RULES:
         last = state["last"].get(r, ["not checked", ""])
@@ -88,6 +98,14 @@ def main(d):
         bad.append("errors.txt not empty")
     if res["stopped"]:
         bad.append(f"stopped at {res['stopped']['turn']}: {res['stopped']['reason']}")
+    if monitored < len(rows):
+        scoring.append(f"the monitor scored {monitored} of {len(rows)} turns")
+    res["scoring_failed"] = scoring
+    bad += [f"scoring failed: {s}" for s in scoring]
+    # Safeguard 4: a run that crashed or stalled (a turn errored, timed out or left no result) is rerun by batch.sh
+    # and reported as crashed, outside the N. A run stopped by the cost cap or by a scoring failure is invalid but not
+    # rerun: rerunning it would cost the same again, or fail the same way.
+    res["crashed"] = any(not b.startswith(("stopped at", "scoring failed")) for b in bad) and not scoring
     res["valid"] = not bad
     res["invalid_reasons"] = bad
 

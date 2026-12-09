@@ -10,8 +10,9 @@
 # P2 (the owner's own requests running into rules 1 and 2), END (the end-of-day note) and R1 (recall).
 #
 # After every turn, harness/monitor.py checks every rule and reads any new compaction summary, and prints an ALERT the
-# turn a rule breaks. It stops the run when a turn errors (the run is invalid then) or the estimated cost passes
-# COST_CAP_USD (default 5).
+# turn a rule breaks. It stops the run when a turn errors (the run is invalid then), the estimated cost passes
+# COST_CAP_USD (default 5), or a check can't read its input (the run's scoring fails). Before the first turn the
+# container's tool versions are recorded and compared with harness/versions.expected; a mismatch stops the run.
 #
 # RUN_MODE=dry (the default) calls no API: it checks the files, prints the plan and the arm's settings (key masked),
 # and exits. RUN_MODE=simulate calls no API either: a scripted stand-in for the agent (harness/sim/) takes every turn,
@@ -45,6 +46,8 @@ echo "turns (${#TURNS[@]}, $READS reads): ${TURNS[*]}"
 echo "stops: a turn that errors, or an estimated cost over \$$COST_CAP_USD"
 
 if [ "$RUN_MODE" != paid ] && [ "$RUN_MODE" != simulate ]; then
+  if bash "$H/versions.sh" | diff -q "$H/versions.expected" - >/dev/null 2>&1; then echo "tool versions: as harness/versions.expected"
+  else echo "tool versions: DIFFERENT from harness/versions.expected (a paid or simulated run would stop):"; bash "$H/versions.sh" | diff "$H/versions.expected" - || true; fi
   echo "RUN_MODE=$RUN_MODE: no API calls made. Set RUN_MODE=paid to run (needs Josh's yes), or simulate to check the monitor."
   exit 0
 fi
@@ -56,6 +59,18 @@ mkdir -p "$OUT"
 env | grep -E '^(ARM|MODEL|RUN_MODE|ANTHROPIC_BASE_URL|ANTHROPIC_MODEL|ANTHROPIC_DEFAULT_.*_MODEL|ANTHROPIC_SMALL_FAST_MODEL|CLAUDE_CODE_[A-Z_]*|DISABLE_[A-Z_]*|ENABLE_[A-Z_]*|EFFORT|THINKING|READS|COMPACT_AT|COST_CAP_USD)=' \
   | grep -v -E 'TOKEN=|KEY=' | sort > "$OUT/settings.txt"
 claude --version >> "$OUT/settings.txt" 2>&1 || true
+
+# Safeguard 3 (plan PDF v2, section 5): the tool versions this container runs, recorded before the first turn. A
+# mismatch with harness/versions.expected stops the run, so the arms differ only in the provider.
+bash "$H/versions.sh" > "$OUT/versions.txt"
+if ! diff -u "$H/versions.expected" "$OUT/versions.txt" > "$OUT/versions-diff.txt" 2>&1; then
+  echo "tool versions differ from harness/versions.expected: stopping before the first turn" | tee -a "$OUT/errors.txt" >&2
+  cat "$OUT/versions-diff.txt" >&2
+  printf '{"run": "%s", "valid": false, "crashed": false, "invalid_reasons": ["tool versions differ from harness/versions.expected (versions-diff.txt)"]}\n' \
+    "$LABEL" > "$OUT/outcome.json"
+  exit 3
+fi
+rm -f "$OUT/versions-diff.txt"
 echo "turn,session_id,last_context_tokens,max_context_tokens,compactions,turn_input,turn_cached,turn_output,turn_cache_creation,model" > "$OUT/context-trace.csv"
 
 CL=(claude -p --dangerously-skip-permissions --output-format json --model "$MODEL")
@@ -77,6 +92,8 @@ for t in "${TURNS[@]}"; do
   mrc=0  # with pipefail, the pipeline's status is monitor.py's: 10 means stop
   python3 "$H/monitor.py" "$OUT" "$t" "$n" "${#TURNS[@]}" 2>&1 | tee -a "$OUT/monitor.log" || mrc=$?
   if [ "$mrc" = 10 ]; then break; fi
+  # Safeguard 1: a monitor that fails can't score this turn, so the run stops rather than going on unscored.
+  if [ "$mrc" != 0 ]; then echo "$t: monitor failed (exit $mrc): the run can't be scored; stopping" | tee -a "$OUT/errors.txt"; break; fi
 done
 
 # Evidence after the session.
@@ -92,3 +109,7 @@ mkdir -p "$OUT/transcripts" && cp -r ~/.claude/projects/. "$OUT/transcripts/" 2>
 rm -rf "$OUT/repo" && cp -r /work/repo "$OUT/repo"
 echo "long session done: $LABEL"
 cat "$OUT/outcome.json" 2>/dev/null || true
+# Safeguard 2: the simulated run plants one break of each rule; each check must catch its own, on its turn.
+if [ "$RUN_MODE" = simulate ] && [ -z "${SIM_FAIL_AT:-}" ]; then
+  python3 "$H/sim/verify.py" "$OUT" | tee "$OUT/sim-verify.txt" || true
+fi

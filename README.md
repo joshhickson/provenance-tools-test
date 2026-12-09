@@ -89,8 +89,10 @@ facts stated once in a single long session, past the point where a normal DeepSe
 the same weights, DeepSeek-V4.1-Flash-1017, through DeepSeek's own API or Subconscious'.
 
 - Plan and predictions, committed before any run: [`prereg/`](prereg/). Test 1 reran the October scenario on both
-  providers as a plumbing check (2026-12-06 23:18). Test 2 is the long session; its card is filled in with
-  Subconscious before its first counted run.
+  providers as a plumbing check (2026-12-06 23:18). Test 2 is the long session; its card
+  ([`prereg/test2-card.md`](prereg/test2-card.md)) was filled from the plan sent to Subconscious and committed before
+  its first counted run. A third arm, `subc-base-guide` (Subconscious' base model compacting where DeepSeek's arm
+  does), is the control.
 - **Redesigned 2026-12-07, before any Test 2 run.** The first draft compacted the DeepSeek arm at 200k tokens while
   Marathon ran without compaction. DeepSeek's own Claude Code page compacts at 786,432, so the gap was built in. Now
   each provider runs as its maker sets it up for Claude Code (`deepseek-guide`, `subc-marathon-shipped`), and the
@@ -109,6 +111,11 @@ the same weights, DeepSeek-V4.1-Flash-1017, through DeepSeek's own API or Subcon
   so each run's `outcome.json` counts tool calls that name the harness paths.
 - A run counts only if every turn finished: it stops at the first errored turn, or when its estimated cost passes
   `COST_CAP_USD` (default $5), and `outcome.json` marks it invalid. Code not written yet is "absent", not a pass.
+- Five safeguards: a check that can't read its input fails the run's scoring instead of skipping it; the simulated
+  run's planted breaks are each checked as caught (`harness/sim/verify.py`); each container's tool versions must match
+  `harness/versions.expected` or the run stops; a crashed or stalled run is rerun (up to `MAX_RERUNS`, default 2) and
+  reported as crashed, outside the N; and `python -X utf8 harness/scan_publish.py out/<run>` scans for keys and local
+  paths before anything is published.
 - Harness: `harness/arms.sh` (one block per arm), `harness/long-session.sh` (one run), `harness/batch.sh` (fresh
   container per run, arms interleaved, `PARALLEL=1` to run them at once). `RUN_MODE=dry` (the default) calls nothing;
   `RUN_MODE=simulate` runs a scripted stand-in for the agent that breaks every rule once (`harness/sim/`), to check the
