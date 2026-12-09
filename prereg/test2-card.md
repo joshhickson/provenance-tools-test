@@ -108,4 +108,4 @@ output). Marathon's compression can't be seen, only inferred from the size it re
 returned no thinking at effort `max` while DeepSeek's thinking was 47% of its messages' characters; until Subconscious
 explains it, a gap could come from reasoning rather than context handling.
 
-Signed off by Josh Hickson: `____` (date and time).
+Signed off by Josh Hickson: 2026-12-09 06:24 PT ("Yes, sign it"), after the card was filled in commit `eca1081`.
