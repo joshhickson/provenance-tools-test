@@ -120,7 +120,11 @@ def main(argv):
     for f in files:
         for n, kind, excerpt in scan(f, secrets, names):
             total += 1
-            print(f"{os.path.relpath(f, ROOT)}:{n}: {kind}: {excerpt}")
+            try:
+                shown = os.path.relpath(f, ROOT)
+            except ValueError:  # Windows: a file on another drive has no path relative to the repo
+                shown = f
+            print(f"{shown}:{n}: {kind}: {excerpt}")
     print(f"scanned {len(files)} files: {total} finding(s)" + ("" if total else ", nothing to remove"))
     return 1 if total else 0
 
