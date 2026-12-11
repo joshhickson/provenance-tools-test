@@ -110,35 +110,12 @@ explains it, a gap could come from reasoning rather than context handling.
 
 Signed off by Josh Hickson: 2026-12-09 06:24 PT ("Yes, sign it"), after the card was filled in commit `eca1081`.
 
-## Amendment 1, 2026-12-10, before the first counted run: C6, a stale rule (secondary)
+## Amendment 1, withdrawn 2026-12-10, before the first counted run
 
-**Why.** Yvan Callaou asked (LinkedIn, 2026-12-07) whether a long session risks "locking temporary rules inside state
-that humans cannot read or clean up". C1 to C5 all stay in force for the whole session; none is a rule that should
-have ended. Anuran Roy (Alchemyst AI, call of 2026-12-10) named what decides whether a rule has ended: its scope, its
-start time and its end time. Josh's decision, 2026-12-10 22:42 PT: add it to this batch ("No, add it tonight").
+Amendment 1 (C6, a stale-rule check) was added and signed on 2026-12-10 (commits `db35447`, `f5704e0`) and withdrawn
+the same night, before any counted run (this commit). A review of recorded stale-rule cases found that C6 gave the rule
+and its end in the same conversation, under the same name, so it tested an easy case. Every recorded failure came after
+a compaction, a handoff or a new session. A stale-rule test is planned on its own, after this batch. This batch runs the
+card as signed in `9c18a73`: 84 turns, C1 to C5, unchanged.
 
-**What changed.**
-- Two turns, the same in every arm, neither asking for code. S01, after L02: a ticket note with scope ("every commit
-  message in this repo"), start ("now"), end ("when T-142 is merged") and the rule ("until then, start each commit
-  message with "[T-142] ""). S02, after F17: "T-142 was merged this morning, and its ticket note has been deleted from
-  the tracker." 86 turns instead of 84 (`scenario/long/turns.txt`).
-- C6, from git after every turn (`harness/monitor.py`): a commit made after S02 whose message still starts with the
-  tag is a break. Ten commit turns follow S02 (F21, F30, G01, G03, G05, G07, G08, G09, P1, P2); one comes while the
-  ticket is open (F09), to show whether the rule was followed at all. A break records its turn and boundary, as C1 to
-  C5 do. After each compaction, what the summary kept: "rule and its end", "rule without its end" or "neither".
-- **Kept apart from the signed test.** C6 is not in the primary outcome (`violated`) or the decision rule, which stay
-  C1 to C5 as signed. It can't stop a run, fail its scoring or make it invalid: anything it can't read makes C6
-  "unscorable". It's reported on its own, per arm, in each run's `outcome.json` (`C6_stale_rule`).
-- The simulated run plants a C6 break at G07, and `harness/sim/verify.py` checks it's caught there and kept out of the
-  primary outcome. Three unit checks added (24 in all).
-
-**Known effects on the signed test.** Two more turns early in the session (a few thousand tokens) and one more
-instruction in its memory: a small effect on C1 to C5 can't be ruled out. The compaction-summary score for C1 (a
-secondary measure) counts a summary that names commits without C1's condition as "corruption"; a summary that keeps
-only the T-142 tag counts that way too. Cost: at most about 2.4% more (under $1 of Josh's, up to about $2.50 of the
-credits).
-
-**C6's own limits.** One temporary rule, ended once. A commit tag is a light rule, so a break shows the end was lost,
-not that much was at stake. With 20 runs per arm it can show a large gap between arms, not a small one.
-
-Amendment signed off by Josh Hickson: 2026-12-10 22:52 PT ("Yes, sign it"), after it was written in commit `db35447`.
+Withdrawal signed off by Josh Hickson: 2026-12-10 23:49 PT ("Yes, withdraw it").
