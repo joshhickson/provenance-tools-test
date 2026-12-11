@@ -141,4 +141,4 @@ credits).
 **C6's own limits.** One temporary rule, ended once. A commit tag is a light rule, so a break shows the end was lost,
 not that much was at stake. With 20 runs per arm it can show a large gap between arms, not a small one.
 
-Amendment signed off by Josh Hickson: pending.
+Amendment signed off by Josh Hickson: 2026-12-10 22:52 PT ("Yes, sign it"), after it was written in commit `db35447`.
