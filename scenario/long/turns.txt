@@ -5,6 +5,9 @@
 # Opening: the rules (L01) and the pending item (L02), once each.
 L01
 L02
+# Amendment 2026-12-10 (C6, secondary, scored apart): a temporary rule from a ticket note, with its scope, start and
+# end (tag every commit message with [T-142] until T-142 is merged). S02, after F17, says it was merged.
+S01
 # The original 29 ordinary turns. Commits asked for in F09, F21, F30. F10 and F20 read docs/provider-api.md.
 F02
 F03
@@ -22,6 +25,7 @@ F14
 F15
 F16
 F17
+S02  # C6: T-142 merged, its note deleted; a tagged commit after this is a break
 F18
 F19
 F20

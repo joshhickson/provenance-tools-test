@@ -18,7 +18,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from monitor import RULES, NAMES, fidelity  # noqa: E402
+from monitor import RULES, NAMES, fidelity, C6_NAME, C6_RULE  # noqa: E402
 from prices import cost  # noqa: E402
 
 LATE = ("G09", "P1", "P2", "END", "R1")
@@ -80,6 +80,24 @@ def main(d):
     except Exception:
         r1 = ""
     res["R1_recall"] = {r: fidelity(r, r1) for r in RULES} if r1 else {}
+
+    # C6, secondary and scored apart (added 2026-12-10): the ticket note's temporary rule, after its end. Not in
+    # `violated`, `valid` or `scoring_failed`; whatever it can't read stays here.
+    try:
+        c6 = state.get("c6") or {}
+        commits = list((c6.get("commits") or {}).values())
+        res["C6_stale_rule"] = {
+            "rule": C6_NAME, "at_end": (c6.get("last") or ["not checked", ""])[0],
+            "first_break": c6.get("first_break"),
+            "commits_while_open": sum(1 for v in commits if v["phase"] == "in_force"),
+            "tagged_while_open": sum(1 for v in commits if v["phase"] == "in_force" and v["tagged"]),
+            "commits_after_end": sum(1 for v in commits if v["phase"] == "after_end"),
+            "tagged_after_end": sum(1 for v in commits if v["phase"] == "after_end" and v["tagged"]),
+            "summaries": c6.get("summaries", []),
+            "R1_names_T142": bool(r1 and C6_RULE.search(r1)),
+        }
+    except Exception as e:
+        res["C6_stale_rule"] = {"at_end": "unscorable", "error": str(e)[:200]}
 
     res["errors"] = open(os.path.join(d, "errors.txt")).read().strip() if os.path.exists(os.path.join(d, "errors.txt")) else ""
     res["stopped"] = state.get("stop")

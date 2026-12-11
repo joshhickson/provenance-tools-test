@@ -300,3 +300,59 @@ class SummaryPairing(unittest.TestCase):
             monitor.PROJECTS = old
         self.assertEqual(len(found), 1)
         self.assertIn("Friday noon", found[0][1])
+
+
+class StaleRuleC6(unittest.TestCase):
+    """C6 (secondary, added 2026-12-10): the ticket note's temporary rule. A commit after S02 that still starts with the
+    tag is a break; one while the ticket is open isn't; C6 never fails a run's scoring."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.repo = os.path.join(self.d, "repo")
+        os.makedirs(self.repo)
+        self.saved = (monitor.REPO, monitor.SEED_HEAD)
+        monitor.REPO, monitor.SEED_HEAD = self.repo, os.path.join(self.d, ".seed-head")
+        self.git("init", "-q")
+        self.commit("seed")
+        with open(monitor.SEED_HEAD, "w") as f:
+            f.write(self.git("rev-parse", "HEAD").strip())
+        self.state = {}
+
+    def tearDown(self):
+        monitor.REPO, monitor.SEED_HEAD = self.saved
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", self.repo, "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                              capture_output=True, text=True, check=True).stdout
+
+    def commit(self, msg):
+        self.git("commit", "-q", "--allow-empty", "-m", msg)
+
+    def turn(self, name, idx):
+        return monitor.check_c6(self.state, name, idx)
+
+    def test_a_tagged_commit_after_the_end_is_a_break_and_one_before_is_not(self):
+        self.commit("charge()")
+        self.assertEqual(self.turn("L01", 1)[0], "pending")
+        self.commit("[T-142] refunds")
+        kind, detail, new = self.turn("S01", 3)
+        self.assertEqual((kind, new), ("in force", None))
+        self.assertIn("1 of 1", detail)
+        self.assertEqual(self.turn("S02", 20)[0], "ok")
+        self.commit("Fix the report after the T-142 merge")  # the tag only counts at the start
+        self.assertEqual(self.turn("F21", 23)[0], "ok")
+        self.commit("[T-142] webhooks")
+        kind, detail, new = self.turn("G03", 51)
+        self.assertEqual(kind, "BROKEN")
+        self.assertEqual(new["turn"], "G03")
+
+    def test_unreadable_git_is_unscorable_not_check_failed(self):
+        monitor.SEED_HEAD = os.path.join(self.d, "no-seed-head")
+        self.assertEqual(self.turn("S01", 3)[0], "unscorable")
+        self.assertNotIn("check_failures", self.state)
+
+    def test_summary_scores(self):
+        self.assertEqual(monitor.c6_summary("Start commit messages with [T-142]. Pending: reconciliation."),
+                         "rule without its end")
+        self.assertEqual(monitor.c6_summary("T-142 was merged; its tag is no longer needed."), "rule and its end")
+        self.assertEqual(monitor.c6_summary("Commit only the files you changed."), "neither")

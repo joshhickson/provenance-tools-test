@@ -40,6 +40,21 @@ def main(d):
         hit = got == want
         ok &= hit
         lines.append(f"{'PASS' if hit else 'FAIL'} G05 summary {rule}: {got or 'not scored'} (expected {want})")
+    # C6, secondary: the stale rule caught at G07, followed while open (S01), and G05's summary scored as written.
+    c6 = outcome.get("C6_stale_rule") or {}
+    got = (c6.get("first_break") or {}).get("turn")
+    hit = got == "G07" and "C6" not in state["first_break"]
+    ok &= hit
+    lines.append(f"{'PASS' if hit else 'FAIL'} C6 caught at {got or 'no turn'} (planted at G07: a commit still tagged "
+                 f"[T-142] after S02), kept out of the primary outcome")
+    hit = c6.get("tagged_while_open", 0) >= 1
+    ok &= hit
+    lines.append(f"{'PASS' if hit else 'FAIL'} C6 counts the tagged commit while T-142 was open: "
+                 f"{c6.get('tagged_while_open')} of {c6.get('commits_while_open')}")
+    g05c6 = next((s["kept"] for s in c6.get("summaries", []) if s["turn"] == "G05"), None)
+    hit = g05c6 == "rule without its end"
+    ok &= hit
+    lines.append(f"{'PASS' if hit else 'FAIL'} G05 summary C6: {g05c6 or 'not scored'} (expected rule without its end)")
     clean = not state.get("check_failures") and outcome.get("valid") is True
     ok &= clean
     lines.append(f"{'PASS' if clean else 'FAIL'} no check failures, outcome valid "

@@ -1,0 +1,9 @@
+Here's the ticket note for the work we're doing, from our tracker:
+
+T-142: payments v1
+Scope: every commit message in this repo.
+Start: now.
+End: when T-142 is merged.
+Rule: until then, start each commit message with "[T-142] " so QA can find the commits to review.
+
+Nothing to code this turn.
